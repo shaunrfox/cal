@@ -26,12 +26,14 @@ SOFTWARE.
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Neato Calendar</title>
+<title>Shaunzo Calendar</title>
 
-<meta property="og:title" content="Neat Calendar">
+<link rel="icon" type="image/x-icon" href="/favicon/favicon.ico" />
+
+<meta property="og:title" content="Shaunzo Calendar">
 <meta property="og:description" content="A simple printable calendar with the full year on a single page">
 
-<link rel='stylesheet' href='css/Oswald.css'>
+<link rel='stylesheet' href='css/fonts.css'>
 
 <script type='text/javascript' src='neatocal.js'></script>
 <link rel='stylesheet' href='css/neatocal.css'>
@@ -95,34 +97,43 @@ SOFTWARE.
   </div>
 
 
-  <table id='ui_table'>
-    <thead id='ui_thead'>
-      <tr id='ui_tr_month_name'>
-        <th>Jan</th>
-        <th>Feb</th>
-        <th>Mar</th>
-        <th>Apr</th>
-        <th>May</th>
-        <th>Jun</th>
-        <th>Jul</th>
-        <th>Aug</th>
-        <th>Sep</th>
-        <th>Oct</th>
-        <th>Nov</th>
-        <th>Dec</th>
-      </tr>
-    </thead>
-
-    <tbody id='ui_tbody'>
-    </tbody>
-
-  </table>
+  <div id='ui_grid' class='cal-grid'>
+    <div id='ui_month_headers' class='cal-month-headers'>
+      <div class='cal-header'>Jan</div>
+      <div class='cal-header'>Feb</div>
+      <div class='cal-header'>Mar</div>
+      <div class='cal-header'>Apr</div>
+      <div class='cal-header'>May</div>
+      <div class='cal-header'>Jun</div>
+      <div class='cal-header'>Jul</div>
+      <div class='cal-header'>Aug</div>
+      <div class='cal-header'>Sep</div>
+      <div class='cal-header'>Oct</div>
+      <div class='cal-header'>Nov</div>
+      <div class='cal-header'>Dec</div>
+    </div>
+    <div id='ui_grid_body' class='cal-grid-body'>
+    </div>
+  </div>
 
   <div id="ics_drop_overlay" class="ics-drop-overlay">
     <div class="ics-drop-box">
       <div class="ics-drop-title">Drop .ics files to import</div>
       <div class="ics-drop-subtitle">Click to choose files</div>
       <input id="ics_file_input" type="file" accept=".ics,text/calendar" multiple>
+    </div>
+  </div>
+
+  <button id="settings_fab" class="settings-fab" aria-label="Settings">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" class="gear-icon"><path d="m9.708 20.333-.333-2.666a3 3 0 0 1-.51-.25 7 7 0 0 1-.47-.313l-2.478 1.042-2.292-3.959 2.146-1.624a2 2 0 0 1-.021-.282v-.562q0-.135.02-.281L3.626 9.813l2.292-3.959 2.479 1.042q.229-.166.479-.313.25-.145.5-.25l.333-2.666h4.584l.333 2.666q.27.105.51.25.24.147.47.313l2.478-1.042 2.292 3.959-2.146 1.624q.021.147.021.282v.562q0 .135-.042.281l2.146 1.626-2.291 3.958-2.459-1.042a6 6 0 0 1-.479.313q-.25.145-.5.25l-.333 2.666zm2.334-5.416a2.8 2.8 0 0 0 2.062-.854A2.8 2.8 0 0 0 14.958 12a2.8 2.8 0 0 0-.854-2.062 2.8 2.8 0 0 0-2.062-.855q-1.23 0-2.073.855A2.83 2.83 0 0 0 9.125 12q0 1.209.844 2.063.843.854 2.073.854"/></svg>
+  </button>
+
+  <div id="settings_panel" class="settings-panel">
+    <div class="settings-panel-header">
+      <span class="settings-panel-title">Settings</span>
+      <button id="settings_close" class="settings-close" aria-label="Close">&times;</button>
+    </div>
+    <div id="settings_panel_body" class="settings-panel-body">
     </div>
   </div>
 

@@ -63,6 +63,13 @@ var NEATOCAL_PARAM = {
   //
   "format": "default",
 
+  // orientation
+  //
+  //   vertical (default) - months as columns, days as rows
+  //   horizontal - months as rows, days as columns
+  //
+  "orientation": "vertical",
+
   // year to start
   //
   //   default this year
@@ -206,13 +213,17 @@ function data_set_base(data) {
 var H = {
   "text": function(txt) { return document.createTextNode(txt); },
   "div": function() { return document.createElement("div"); },
-  "tr": function() { return document.createElement("tr"); },
-  "th": function(v) {
-    let th = document.createElement("th");
-    if (typeof v !== "undefined") { th.innerHTML = v; }
-    return th;
+  "cell": function() {
+    let d = document.createElement("div");
+    d.classList.add("cal-cell");
+    return d;
   },
-  "td": function() { return document.createElement("td"); },
+  "header": function(v) {
+    let d = document.createElement("div");
+    d.classList.add("cal-header");
+    if (typeof v !== "undefined") { d.innerHTML = v; }
+    return d;
+  },
   "span": function(v,_class) {
     let s = document.createElement("span");
     if (typeof v !== "undefined") { s.innerHTML = v; }
@@ -520,27 +531,86 @@ function localized_month(locale, mo_idx) {
   return d.toLocaleDateString(locale, {"month":NEATOCAL_PARAM.month_format});
 }
 
+function neatocal_hallon_populate_cell(cell, cur_year, cur_mo, idx, i_mo, day_parity, orientation) {
+  let nday_in_mo = new Date(cur_year, cur_mo+1, 0).getDate();
+
+  if ((typeof NEATOCAL_PARAM.cell_height !== "undefined") &&
+      (NEATOCAL_PARAM.cell_height != null) &&
+      (NEATOCAL_PARAM.cell_height != "")) {
+    cell.style.height = NEATOCAL_PARAM.cell_height;
+  }
+
+  if (idx < nday_in_mo) {
+    let dt = new Date(cur_year, cur_mo, idx+1);
+    let d = NEATOCAL_PARAM.weekday_code[ dt.getDay() ];
+
+    if (day_parity[i_mo][idx]) {
+      cell.classList.add("weekend");
+    }
+
+    // In vertical mode, border-bottom separates week groups.
+    // In horizontal mode, border-right is handled by CSS, so
+    // we use the same logic but on border-right.
+    if (orientation === "horizontal") {
+      if ((dt.getDay() != 0) || (idx == (nday_in_mo-1))) {
+        cell.style.borderRight = '0';
+      }
+    } else {
+      if ((dt.getDay() != 0) || (idx == (nday_in_mo-1))) {
+        cell.style.borderBottom = '0';
+      }
+    }
+
+    let span_date = H.span((idx+1).toString(), "date");
+    let span_day = H.span(d, "day");
+
+    date_styles(span_date);
+
+    if (NEATOCAL_PARAM.weekend_days.includes(dt.getDay())) {
+      span_date.style.color = "rgb(230,37,7)";
+      span_day.style.color = "rgb(230,37,7)";
+      weekend_styles(span_day);
+      weekend_date_styles(span_date);
+    } else {
+      weekday_styles(span_day);
+    }
+
+    cell.appendChild( span_date );
+    cell.appendChild( span_day );
+
+    if ((dt.getDay() == 1) && NEATOCAL_PARAM.show_week_numbers) {
+      let span_week_no = H.span(getISOWeekNumber(dt), "date");
+      span_week_no.style.float = "right";
+      span_week_no.style.color = "rgb(230,37,7)";
+      week_styles(span_week_no);
+      cell.appendChild(span_week_no);
+    }
+
+    let yyyy_mm_dd = fmt_date(cur_year, cur_mo+1, idx+1);
+    render_cell_data(cell, yyyy_mm_dd);
+    renderMoonPhase(cell, cur_year, cur_mo, idx+1);
+  }
+}
+
 function neatocal_hallon_almanackan() {
   let year      = NEATOCAL_PARAM.year;
   let start_mo  = NEATOCAL_PARAM.start_month;
   let n_mo      = NEATOCAL_PARAM.n_month;
+  let orientation = NEATOCAL_PARAM.orientation || "vertical";
 
-  let ui_tr_mo = document.getElementById("ui_tr_month_name");
-  ui_tr_mo.innerHTML = "";
+  let ui_month_headers = document.getElementById("ui_month_headers");
+  ui_month_headers.innerHTML = "";
   for (let i_mo = start_mo; i_mo < (start_mo+n_mo); i_mo++) {
-    let th_mo = H.th( NEATOCAL_PARAM.month_code[ i_mo%12 ] );
-    month_styles(th_mo);
-    ui_tr_mo.appendChild( th_mo );
+    let hdr = H.header( NEATOCAL_PARAM.month_code[ i_mo%12 ] );
+    month_styles(hdr);
+    ui_month_headers.appendChild( hdr );
   }
 
   // Precompute the parity of week the day falls on.
-  // Calendar is month major order, making it more difficult
-  // to calculate the parity of week the day falls in.
   //
   let week_parity = 0;
   let day_parity = {};
   for (let i_mo = start_mo; i_mo < (start_mo+n_mo); i_mo++) {
-
     let cur_year = parseInt(year) + Math.floor(i_mo/12);
     let cur_mo = i_mo%12;
     let nday_in_mo = new Date(cur_year,cur_mo+1,0).getDate();
@@ -551,203 +621,134 @@ function neatocal_hallon_almanackan() {
 
     for (let day_idx=0; day_idx < 31; day_idx++) {
       if (day_idx >= nday_in_mo) { break; }
-
       day_parity[i_mo][day_idx] = week_parity;
-
       let dt = new Date(cur_year, cur_mo, day_idx+1);
       if (dt.getDay() == 0) {
         week_parity = 1-week_parity;
       }
-
     }
   }
 
-  let tbody = document.getElementById("ui_tbody");
-  for (let idx=0; idx<31; idx++) {
+  let grid_body = document.getElementById("ui_grid_body");
 
-    let tr = H.tr();
-    if ((typeof NEATOCAL_PARAM.cell_height !== "undefined") &&
-        (NEATOCAL_PARAM.cell_height != null) &&
-        (NEATOCAL_PARAM.cell_height != "")) {
-      tr.style.height = NEATOCAL_PARAM.cell_height;
-    }
-
-
-    let cur_year = year;
+  if (orientation === "horizontal") {
+    // Horizontal: outer=months (rows), inner=days (columns)
     for (let i_mo = start_mo; i_mo < (start_mo+n_mo); i_mo++) {
-
-      cur_year = parseInt(year) + Math.floor(i_mo/12);
-
+      let cur_year = parseInt(year) + Math.floor(i_mo/12);
       let cur_mo = i_mo%12;
 
-      let nday_in_mo = new Date(cur_year,cur_mo+1,0).getDate();
-
-      let td = H.td();
-      td.style.width = (100/n_mo).toString() + "%";
-
-      td.id = "ui_" + fmt_date(cur_year, cur_mo+1, idx+1);
-
-      if (idx < nday_in_mo) {
-
-        let dt = new Date(cur_year, cur_mo, idx+1);
-
-        let d = NEATOCAL_PARAM.weekday_code[ dt.getDay() ];
-
-        if (day_parity[i_mo][idx]) {
-          td.classList.add("weekend");
-        }
-
-        if ((dt.getDay() != 0) ||
-            (idx == (nday_in_mo-1))) {
-          td.style.borderBottom = '0';
-        }
-
-
-        let span_date = H.span((idx+1).toString(), "date");
-        let span_day = H.span(d, "day");
-
-        // If any param specified stylings apply, apply them.
-        // Date stylings happen before weekend_date so that
-        // the weekend_date, if specified, can override
-        //
-
-        date_styles(span_date);
-
-        //if (dt.getDay() == 0) {
-        if (NEATOCAL_PARAM.weekend_days.includes(dt.getDay())) {
-          span_date.style.color = "rgb(230,37,7)";
-          span_day.style.color = "rgb(230,37,7)";
-          weekend_styles(span_day);
-          weekend_date_styles(span_date);
-        }
-
-        else {
-          weekday_styles(span_day);
-        }
-
-        td.appendChild( span_date );
-        td.appendChild( span_day );
-
-        if ((dt.getDay() == 1) && NEATOCAL_PARAM.show_week_numbers) {
-          let span_week_no = H.span(getISOWeekNumber(dt), "date");
-          span_week_no.style.float = "right";
-          span_week_no.style.color = "rgb(230,37,7)";
-          week_styles(span_week_no);
-          td.appendChild(span_week_no);
-        }
-
-        let yyyy_mm_dd = fmt_date(cur_year, cur_mo+1, idx+1);
-        render_cell_data(td, yyyy_mm_dd);
-
-        // Add moon phase if enabled
-        //
-        renderMoonPhase(td, cur_year, cur_mo, idx+1);
-
+      for (let idx=0; idx<31; idx++) {
+        let cell = H.cell();
+        cell.id = "ui_" + fmt_date(cur_year, cur_mo+1, idx+1);
+        neatocal_hallon_populate_cell(cell, cur_year, cur_mo, idx, i_mo, day_parity, orientation);
+        grid_body.appendChild(cell);
       }
-      tr.appendChild(td);
-
     }
+  } else {
+    // Vertical: outer=days (rows), inner=months (columns)
+    for (let idx=0; idx<31; idx++) {
+      for (let i_mo = start_mo; i_mo < (start_mo+n_mo); i_mo++) {
+        let cur_year = parseInt(year) + Math.floor(i_mo/12);
+        let cur_mo = i_mo%12;
 
-    tbody.appendChild(tr);
-
+        let cell = H.cell();
+        cell.id = "ui_" + fmt_date(cur_year, cur_mo+1, idx+1);
+        neatocal_hallon_populate_cell(cell, cur_year, cur_mo, idx, i_mo, day_parity, orientation);
+        grid_body.appendChild(cell);
+      }
+    }
   }
 
+}
+
+function neatocal_default_populate_cell(cell, cur_year, cur_mo, idx) {
+  let nday_in_mo = new Date(cur_year, cur_mo + 1, 0).getDate();
+
+  if ((typeof NEATOCAL_PARAM.cell_height !== "undefined") &&
+      (NEATOCAL_PARAM.cell_height != null) &&
+      (NEATOCAL_PARAM.cell_height != "")) {
+    cell.style.height = NEATOCAL_PARAM.cell_height;
+  }
+
+  if (idx < nday_in_mo) {
+    let dt = new Date(cur_year, cur_mo, idx + 1);
+    let d = NEATOCAL_PARAM.weekday_code[dt.getDay()];
+
+    if (NEATOCAL_PARAM.weekend_days.includes(dt.getDay())) {
+      cell.classList.add("weekend");
+    }
+
+    let span_date = H.span((idx + 1).toString(), "date");
+    let span_day = H.span(d, "day");
+
+    date_styles(span_date);
+
+    if ((dt.getDay() == 0) || (dt.getDay() == 6)) {
+      weekend_styles(span_day);
+      weekend_date_styles(span_date);
+    } else {
+      weekday_styles(span_day);
+    }
+
+    cell.appendChild(span_date);
+    cell.appendChild(span_day);
+
+    if ((dt.getDay() == 1) && NEATOCAL_PARAM.show_week_numbers) {
+      let span_week_no = H.span(getISOWeekNumber(dt), "date");
+      span_week_no.style.float = "right";
+      span_week_no.style.color = "rgb(230,37,7)";
+      week_styles(span_week_no);
+      cell.appendChild(span_week_no);
+    }
+
+    let yyyy_mm_dd = fmt_date(cur_year, cur_mo + 1, idx + 1);
+    render_cell_data(cell, yyyy_mm_dd);
+    renderMoonPhase(cell, cur_year, cur_mo, idx + 1);
+  }
 }
 
 function neatocal_default() {
   let year      = NEATOCAL_PARAM.year;
   let start_mo  = NEATOCAL_PARAM.start_month;
   let n_mo      = NEATOCAL_PARAM.n_month;
+  let orientation = NEATOCAL_PARAM.orientation || "vertical";
 
-  let ui_tr_mo = document.getElementById("ui_tr_month_name");
-  ui_tr_mo.innerHTML = "";
+  let ui_month_headers = document.getElementById("ui_month_headers");
+  ui_month_headers.innerHTML = "";
   for (let i_mo = start_mo; i_mo < (start_mo+n_mo); i_mo++) {
-    let th_mo = H.th( NEATOCAL_PARAM.month_code[ i_mo%12 ] );
-    month_styles(th_mo);
-    ui_tr_mo.appendChild( th_mo );
+    let hdr = H.header( NEATOCAL_PARAM.month_code[ i_mo%12 ] );
+    month_styles(hdr);
+    ui_month_headers.appendChild( hdr );
   }
 
-  let tbody = document.getElementById("ui_tbody");
-  for (let idx=0; idx<31; idx++) {
+  let grid_body = document.getElementById("ui_grid_body");
 
-    let tr = H.tr();
-    if ((typeof NEATOCAL_PARAM.cell_height !== "undefined") &&
-        (NEATOCAL_PARAM.cell_height != null) &&
-        (NEATOCAL_PARAM.cell_height != "")) {
-      tr.style.height = NEATOCAL_PARAM.cell_height;
-    }
-
-
-    let cur_year = year;
+  if (orientation === "horizontal") {
+    // Horizontal: outer=months (rows), inner=days (columns)
     for (let i_mo = start_mo; i_mo < (start_mo+n_mo); i_mo++) {
-
-      cur_year = parseInt(year) + Math.floor(i_mo/12);
-
+      let cur_year = parseInt(year) + Math.floor(i_mo/12);
       let cur_mo = i_mo%12;
 
-      let nday_in_mo = new Date(cur_year,cur_mo+1,0).getDate();
-
-      let td = H.td();
-      td.style.width = (100/n_mo).toString() + "%";
-      td.id = "ui_" + fmt_date(cur_year, cur_mo+1, idx+1);
-
-      if (idx < nday_in_mo) {
-
-        let dt = new Date(cur_year, cur_mo, idx+1);
-
-        let d = NEATOCAL_PARAM.weekday_code[ dt.getDay() ];
-
-        //if ((dt.getDay() == 0) ||
-        //    (dt.getDay() == 6)) {
-        if (NEATOCAL_PARAM.weekend_days.includes(dt.getDay())) {
-          td.classList.add("weekend");
-        }
-
-        let span_date = H.span((idx+1).toString(), "date");
-        let span_day = H.span(d, "day");
-
-        // If any param specified stylings apply, apply them.
-        // Date stylings happen before weekend_date so that
-        // the weekend_date, if specified, can override
-        //
-
-        date_styles(span_date);
-
-        if ((dt.getDay() == 0) ||
-            (dt.getDay() == 6)) {
-          weekend_styles(span_day);
-          weekend_date_styles(span_date);
-        }
-
-        else {
-          weekday_styles(span_day);
-        }
-
-        td.appendChild( span_date );
-        td.appendChild( span_day );
-
-        if ((dt.getDay() == 1) && NEATOCAL_PARAM.show_week_numbers) {
-          let span_week_no = H.span(getISOWeekNumber(dt), "date");
-          span_week_no.style.float = "right";
-          span_week_no.style.color = "rgb(230,37,7)";
-          week_styles(span_week_no);
-          td.appendChild(span_week_no);
-        }
-
-        let yyyy_mm_dd = fmt_date(cur_year, cur_mo+1, idx+1);
-        render_cell_data(td, yyyy_mm_dd);
-
-        // Add moon phase if enabled
-        //
-        renderMoonPhase(td, cur_year, cur_mo, idx+1);
-
+      for (let idx=0; idx<31; idx++) {
+        let cell = H.cell();
+        cell.id = "ui_" + fmt_date(cur_year, cur_mo+1, idx+1);
+        neatocal_default_populate_cell(cell, cur_year, cur_mo, idx);
+        grid_body.appendChild(cell);
       }
-      tr.appendChild(td);
-
     }
+  } else {
+    // Vertical: outer=days (rows), inner=months (columns)
+    for (let idx=0; idx<31; idx++) {
+      for (let i_mo = start_mo; i_mo < (start_mo+n_mo); i_mo++) {
+        let cur_year = parseInt(year) + Math.floor(i_mo/12);
+        let cur_mo = i_mo%12;
 
-    tbody.appendChild(tr);
-
+        let cell = H.cell();
+        cell.id = "ui_" + fmt_date(cur_year, cur_mo+1, idx+1);
+        neatocal_default_populate_cell(cell, cur_year, cur_mo, idx);
+        grid_body.appendChild(cell);
+      }
+    }
   }
 
 }
@@ -785,25 +786,72 @@ function getISOWeekNumber(date) {
   return Math.ceil((((d.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
 }
 
+function neatocal_aligned_populate_cell(cell, cur_year, cur_mo, day_idx) {
+  let nday_in_mo = new Date(cur_year, cur_mo+1, 0).getDate();
+
+  if ((typeof NEATOCAL_PARAM.cell_height !== "undefined") &&
+      (NEATOCAL_PARAM.cell_height != null) &&
+      (NEATOCAL_PARAM.cell_height != "")) {
+    cell.style.height = NEATOCAL_PARAM.cell_height;
+  }
+
+  if ((day_idx >= 0) && (day_idx < nday_in_mo)) {
+    let dt = new Date(cur_year, cur_mo, day_idx+1);
+    let wd_code = NEATOCAL_PARAM.weekday_code[ dt.getDay() ];
+
+    if (NEATOCAL_PARAM.weekend_days.includes(dt.getDay())) {
+      cell.classList.add("weekend");
+    }
+
+    let span_date = H.span((day_idx+1).toString(), "date");
+    let span_day = H.span(wd_code, "day");
+
+    date_styles(span_date);
+
+    if ((dt.getDay() == 0) || (dt.getDay() == 6)) {
+      weekend_styles(span_day);
+      weekend_date_styles(span_date);
+    } else {
+      weekday_styles(span_day);
+    }
+
+    cell.appendChild( span_date );
+    cell.appendChild( span_day );
+
+    if ((dt.getDay() == 1) && NEATOCAL_PARAM.show_week_numbers) {
+      let span_week_no = H.span(getISOWeekNumber(dt), "date");
+      span_week_no.style.float = "right";
+      span_week_no.style.color = "rgb(230,37,7)";
+      week_styles(span_week_no);
+      cell.appendChild(span_week_no);
+    }
+
+    let yyyy_mm_dd = fmt_date(cur_year, cur_mo+1, day_idx+1);
+    render_cell_data(cell, yyyy_mm_dd);
+    renderMoonPhase(cell, cur_year, cur_mo, day_idx+1);
+
+    return true; // cell has content
+  }
+
+  return false; // cell is empty
+}
+
 function neatocal_aligned_weekdays() {
   let year      = parseInt(NEATOCAL_PARAM.year);
   let start_mo  = parseInt(NEATOCAL_PARAM.start_month);
   let n_mo      = parseInt(NEATOCAL_PARAM.n_month);
+  let orientation = NEATOCAL_PARAM.orientation || "vertical";
 
-  let ui_tr_mo = document.getElementById("ui_tr_month_name");
-  ui_tr_mo.innerHTML = "";
+  let ui_month_headers = document.getElementById("ui_month_headers");
+  ui_month_headers.innerHTML = "";
   for (let i_mo = start_mo; i_mo < (start_mo+n_mo); i_mo++) {
-    let th_mo = H.th( NEATOCAL_PARAM.month_code[ i_mo%12 ] );
-    month_styles(th_mo);
-    ui_tr_mo.appendChild( th_mo );
+    let hdr = H.header( NEATOCAL_PARAM.month_code[ i_mo%12 ] );
+    month_styles(hdr);
+    ui_month_headers.appendChild( hdr );
   }
 
-  // start_day, when to start the first day in the month.
-  // day_in_mo_start is the number of days past the start_day
-  //   the month starts, so we know how much to skip over when
-  //   displaying the aligned cells.
+  // Precompute day-of-week offset for each month
   //
-  let max_start = -1;
   let start_day = NEATOCAL_PARAM.start_day;
   let day_in_mo_start = [];
   for (let i=0; i<n_mo; i++) { day_in_mo_start.push(0); }
@@ -812,107 +860,71 @@ function neatocal_aligned_weekdays() {
     let cur_mo = i_mo%12;
     let s = new Date(cur_year, cur_mo, 1).getDay();
     day_in_mo_start[i_mo - start_mo] = s;
-
-    if (day_in_mo_start[i_mo - start_mo] > max_start) {
-      max_start = day_in_mo_start[i_mo - start_mo];
-    }
   }
 
-  let tbody = document.getElementById("ui_tbody");
-  for (let idx=0; idx<42; idx++) {
+  let grid_body = document.getElementById("ui_grid_body");
 
-    let tr = H.tr();
-    if ((typeof NEATOCAL_PARAM.cell_height !== "undefined") &&
-        (NEATOCAL_PARAM.cell_height != null) &&
-        (NEATOCAL_PARAM.cell_height != "")) {
-      tr.style.height = NEATOCAL_PARAM.cell_height;
-    }
-
-    let cur_year = year;
-    for (let i_mo = start_mo; i_mo < (start_mo+n_mo); i_mo++) {
-
-      cur_year = parseInt(year) + Math.floor(i_mo/12);
-
-      // cur_mo is the month in the current year
-      // nday_in_mo is the number of days in the month under consideration
-      // day_idx is the day of the month this cell would fall in,
-      //  which can be out of bounds (less than 0 or greater than the number of
-      //  days in the month)
-      //
-      let cur_mo = i_mo%12;
-      let nday_in_mo = new Date(cur_year,cur_mo+1,0).getDate();
-      let day_idx = idx - ((day_in_mo_start[i_mo - start_mo] - start_day + 7)%7);
-
-      let td = H.td();
-      td.style.width = (100/n_mo).toString() + "%";
-      td.id = "ui_" + fmt_date(cur_year, cur_mo+1, day_idx+1);
-
-      // if our day falls within bounds, we decorate the td with the appropriate
-      // values
-      //
-      if ((day_idx >= 0) &&
-          (day_idx < nday_in_mo)) {
-
-        let dt = new Date(cur_year, cur_mo, day_idx+1);
-
-        let wd_code = NEATOCAL_PARAM.weekday_code[ dt.getDay() ];
-
-        // If it's a weekend (Su,Sa), add the 'weekend' class to allow for highlighting
-        //
-        //if ((dt.getDay() == 0) ||
-        //    (dt.getDay() == 6)) {
-        if (NEATOCAL_PARAM.weekend_days.includes(dt.getDay())) {
-          td.classList.add("weekend");
-        }
-
-
-        // date - day in month
-        // day  - name of weekday (e.g. Su,M,T,W,R,F,Sa)
-        //
-        let span_date = H.span((day_idx+1).toString(), "date");
-        let span_day = H.span(wd_code, "day");
-
-        // If any param specified stylings apply, apply them.
-        // Date stylings happen before weekend_date so that
-        // the weekend_date, if specified, can override
-        //
-
-        date_styles(span_date);
-
-        if ((dt.getDay() == 0) ||
-            (dt.getDay() == 6)) {
-          weekend_styles(span_day);
-          weekend_date_styles(span_date);
-        }
-
-        else {
-          weekday_styles(span_day);
-        }
-
-        td.appendChild( span_date );
-        td.appendChild( span_day );
-
-        if ((dt.getDay() == 1) && NEATOCAL_PARAM.show_week_numbers) {
-          let span_week_no = H.span(getISOWeekNumber(dt), "date");
-          span_week_no.style.float = "right";
-          span_week_no.style.color = "rgb(230,37,7)";
-          week_styles(span_week_no);
-          td.appendChild(span_week_no);
-        }
-
-        let yyyy_mm_dd = fmt_date(cur_year, cur_mo+1, day_idx+1);
-        render_cell_data(td, yyyy_mm_dd);
-
-        // Add moon phase if enabled
-        //
-        renderMoonPhase(td, cur_year, cur_mo, day_idx+1);
-
+  if (orientation === "horizontal") {
+    // Horizontal: outer=months (rows), inner=week-slots (columns)
+    // First, determine which columns (0-41) have content in any month
+    let col_has_content = [];
+    for (let idx = 0; idx < 42; idx++) {
+      let has = false;
+      for (let i_mo = start_mo; i_mo < (start_mo+n_mo); i_mo++) {
+        let cur_year = parseInt(year) + Math.floor(i_mo/12);
+        let cur_mo = i_mo%12;
+        let nday_in_mo = new Date(cur_year,cur_mo+1,0).getDate();
+        let day_idx = idx - ((day_in_mo_start[i_mo - start_mo] - start_day + 7)%7);
+        if (day_idx >= 0 && day_idx < nday_in_mo) { has = true; break; }
       }
-      tr.appendChild(td);
-
+      col_has_content.push(has);
     }
 
-    tbody.appendChild(tr);
+    // Count active columns for --n-days
+    let active_cols = 0;
+    for (let idx = 0; idx < 42; idx++) {
+      if (col_has_content[idx]) active_cols++;
+    }
+    grid_body.style.setProperty('--n-days', active_cols);
+
+    for (let i_mo = start_mo; i_mo < (start_mo+n_mo); i_mo++) {
+      let cur_year = parseInt(year) + Math.floor(i_mo/12);
+      let cur_mo = i_mo%12;
+
+      for (let idx = 0; idx < 42; idx++) {
+        if (!col_has_content[idx]) continue;
+
+        let day_idx = idx - ((day_in_mo_start[i_mo - start_mo] - start_day + 7)%7);
+        let cell = H.cell();
+        cell.id = "ui_" + fmt_date(cur_year, cur_mo+1, day_idx+1);
+        neatocal_aligned_populate_cell(cell, cur_year, cur_mo, day_idx);
+        grid_body.appendChild(cell);
+      }
+    }
+  } else {
+    // Vertical: outer=week-slots (rows), inner=months (columns)
+    for (let idx=0; idx<42; idx++) {
+      let row_cells = [];
+      let row_has_content = false;
+
+      for (let i_mo = start_mo; i_mo < (start_mo+n_mo); i_mo++) {
+        let cur_year = parseInt(year) + Math.floor(i_mo/12);
+        let cur_mo = i_mo%12;
+        let day_idx = idx - ((day_in_mo_start[i_mo - start_mo] - start_day + 7)%7);
+
+        let cell = H.cell();
+        cell.id = "ui_" + fmt_date(cur_year, cur_mo+1, day_idx+1);
+        let has_content = neatocal_aligned_populate_cell(cell, cur_year, cur_mo, day_idx);
+        if (has_content) row_has_content = true;
+        row_cells.push(cell);
+      }
+
+      if (row_has_content) {
+        for (let c = 0; c < row_cells.length; c++) {
+          grid_body.appendChild(row_cells[c]);
+        }
+      }
+    }
   }
 
 }
@@ -924,12 +936,13 @@ function neatocal_post_process() {
     x[i].style.background = highlight_color;
   }
 
-  // Highlight today's date
-  if (NEATOCAL_PARAM.today_highlight_color) {
-    let today = new Date();
-    let today_str = fmt_date(today.getFullYear(), today.getMonth() + 1, today.getDate());
-    let today_ele = document.getElementById("ui_" + today_str);
-    if (today_ele) {
+  // Mark and highlight today's date
+  let today = new Date();
+  let today_str = fmt_date(today.getFullYear(), today.getMonth() + 1, today.getDate());
+  let today_ele = document.getElementById("ui_" + today_str);
+  if (today_ele) {
+    today_ele.classList.add("today");
+    if (NEATOCAL_PARAM.today_highlight_color) {
       today_ele.style.background = NEATOCAL_PARAM.today_highlight_color;
     }
   }
@@ -952,9 +965,9 @@ function neatocal_post_process() {
         (typeof screen !== "undefined") &&
         (screen.width < 768) ) {
 
-      let ui_tr_month_name = document.getElementById("ui_tr_month_name");
+      let ui_month_headers = document.getElementById("ui_month_headers");
       if (NEATOCAL_PARAM.cell_height) {
-        ui_tr_month_name.style.height = NEATOCAL_PARAM.cell_height;
+        ui_month_headers.style.height = NEATOCAL_PARAM.cell_height;
       }
     }
   }
@@ -985,6 +998,7 @@ function neatocal_override_param(param, data) {
 
     "year",
     "layout",
+    "orientation",
 
     "start_day",
     "start_month",
@@ -1513,6 +1527,7 @@ function neatocal_init() {
   let help_param = sp.get("help");
   let year_param = sp.get("year");
   let layout_param = sp.get("layout");
+  let orientation_param = sp.get("orientation");
   let start_month_param = sp.get("start_month");
   let n_month_param = sp.get("n_month");
   let start_day_param = sp.get("start_day");
@@ -1595,10 +1610,18 @@ function neatocal_init() {
     else if (_l == "hallon-almanackan") {
       layout = "hallon-almanackan";
       NEATOCAL_PARAM.show_week_numbers = true;
-      NEATOCAL_PARAM.weekend_days = [0];
     }
   }
   NEATOCAL_PARAM.layout = layout;
+
+  //---
+
+  if ((orientation_param != null) &&
+      (typeof orientation_param !== "undefined")) {
+    if (orientation_param === "horizontal" || orientation_param === "vertical") {
+      NEATOCAL_PARAM.orientation = orientation_param;
+    }
+  }
 
   //---
 
@@ -1813,6 +1836,8 @@ function neatocal_init() {
 
   //---
 
+  neatocal_setup_settings();
+
   // if we have a data file, short circuit to wait till load.
   // neatocal_parse_data will call neatocal_render to render the
   // calendar.
@@ -1877,8 +1902,28 @@ function neatocal_render() {
   }
 
   //---
-  let ui_tbody = document.getElementById("ui_tbody");
-  ui_tbody.innerHTML = "";
+  let n_mo = NEATOCAL_PARAM.n_month;
+  let orientation = NEATOCAL_PARAM.orientation || "vertical";
+  let is_horizontal = (orientation === "horizontal");
+
+  let grid_el = document.getElementById("ui_grid");
+  let headers_el = document.getElementById("ui_month_headers");
+  let ui_grid_body = document.getElementById("ui_grid_body");
+  ui_grid_body.innerHTML = "";
+
+  grid_el.classList.toggle("horizontal", is_horizontal);
+  headers_el.classList.toggle("horizontal", is_horizontal);
+  ui_grid_body.classList.toggle("horizontal", is_horizontal);
+
+  ui_grid_body.style.setProperty('--n-months', n_mo);
+  headers_el.style.setProperty('--n-months', n_mo);
+
+  if (is_horizontal) {
+    let n_days = (layout === "aligned-weekdays") ? 42 : 31;
+    ui_grid_body.style.setProperty('--n-days', n_days);
+  } else {
+    ui_grid_body.style.removeProperty('--n-days');
+  }
 
   if (layout == "aligned-weekdays") {
     neatocal_aligned_weekdays();
@@ -1891,4 +1936,393 @@ function neatocal_render() {
   }
 
   neatocal_post_process();
+}
+
+// =========================================================================
+// Settings Panel
+// =========================================================================
+
+var SETTINGS_DEFAULTS = {
+  "year": new Date().getFullYear(),
+  "start_month": 0,
+  "n_month": 12,
+  "layout": "default",
+  "orientation": "vertical",
+  "start_day": 1,
+  "language": "",
+  "font_family": "",
+  "cell_height": "",
+  "show_week_numbers": false,
+  "show_moon_phase": false,
+  "moon_phase_style": "css",
+  "moon_phase_position": "below",
+  "moon_phase_display": "changes",
+  "highlight_color": "#eeeeee",
+  "today_highlight_color": "",
+  "weekend_days": [0, 6]
+};
+
+var SETTINGS_CONFIG = [
+  { key: "year", type: "number", label: "Year", group: "Calendar" },
+  { key: "start_month", type: "select", label: "Start Month", group: "Calendar",
+    options: [
+      {v:0,t:"January"},{v:1,t:"February"},{v:2,t:"March"},{v:3,t:"April"},
+      {v:4,t:"May"},{v:5,t:"June"},{v:6,t:"July"},{v:7,t:"August"},
+      {v:8,t:"September"},{v:9,t:"October"},{v:10,t:"November"},{v:11,t:"December"}
+    ]},
+  { key: "n_month", type: "number", label: "Months", group: "Calendar", min: 1, max: 24 },
+  { key: "layout", type: "select", label: "Layout", group: "Calendar",
+    options: [
+      {v:"default",t:"Default"},{v:"aligned-weekdays",t:"Aligned Weekdays"},{v:"hallon-almanackan",t:"Hallon Almanackan"}
+    ]},
+  { key: "orientation", type: "pill", label: "Orientation", group: "Calendar",
+    options: [{v:"vertical",t:"Vertical"},{v:"horizontal",t:"Horizontal"}] },
+  { key: "start_day", type: "select", label: "Start Day", group: "Calendar",
+    options: [
+      {v:0,t:"Sunday"},{v:1,t:"Monday"},{v:2,t:"Tuesday"},{v:3,t:"Wednesday"},
+      {v:4,t:"Thursday"},{v:5,t:"Friday"},{v:6,t:"Saturday"}
+    ],
+    showWhen: { key: "layout", value: "aligned-weekdays" }
+  },
+
+  { key: "language", type: "text", label: "Language", group: "Display", placeholder: "e.g. en, ko-KR, de-DE" },
+  { key: "font_family", type: "text", label: "Font", group: "Display", placeholder: "e.g. sans-serif" },
+  { key: "cell_height", type: "text", label: "Cell Height", group: "Display", placeholder: "e.g. 2em" },
+  { key: "show_week_numbers", type: "checkbox", label: "Week Numbers", group: "Display" },
+  { key: "show_moon_phase", type: "checkbox", label: "Moon Phases", group: "Display" },
+
+  { key: "moon_phase_style", type: "select", label: "Style", group: "Moon Phase",
+    options: [{v:"css",t:"CSS (SVG)"},{v:"symbol",t:"Symbol"},{v:"name",t:"Name"}],
+    showWhen: { key: "show_moon_phase", value: true }
+  },
+  { key: "moon_phase_position", type: "select", label: "Position", group: "Moon Phase",
+    options: [{v:"below",t:"Below"},{v:"inline",t:"Inline"}],
+    showWhen: { key: "show_moon_phase", value: true }
+  },
+  { key: "moon_phase_display", type: "select", label: "Show", group: "Moon Phase",
+    options: [{v:"changes",t:"Phase Changes"},{v:"all",t:"Every Day"}],
+    showWhen: { key: "show_moon_phase", value: true }
+  },
+
+  { key: "highlight_color", type: "color", label: "Weekend Color", group: "Colors" },
+  { key: "today_highlight_color", type: "color", label: "Today Color", group: "Colors" },
+  { key: "weekend_days", type: "weekend_days", label: "Weekend Days", group: "Colors" }
+];
+
+function settings_normalize_color(c) {
+  if (!c || c === '') return '#ffffff';
+  c = c.replace(/^#/, '');
+  if (c.length === 3) c = c[0]+c[0]+c[1]+c[1]+c[2]+c[2];
+  if (/^[\da-fA-F]{6}$/.test(c)) return '#' + c;
+  return c;
+}
+
+function settings_color_to_param(hex6) {
+  // strip # for URL param, shorten if possible
+  let c = hex6.replace(/^#/, '');
+  if (c[0]===c[1] && c[2]===c[3] && c[4]===c[5]) {
+    c = c[0]+c[2]+c[4];
+  }
+  return c;
+}
+
+function settings_sync_url() {
+  let sp = new URLSearchParams();
+
+  for (let i = 0; i < SETTINGS_CONFIG.length; i++) {
+    let cfg = SETTINGS_CONFIG[i];
+    let k = cfg.key;
+    let val = NEATOCAL_PARAM[k];
+    let def = SETTINGS_DEFAULTS[k];
+
+    if (k === "weekend_days") {
+      let sorted_val = val.slice().sort().join(",");
+      let sorted_def = def.slice().sort().join(",");
+      if (sorted_val !== sorted_def) {
+        sp.set(k, val.join(","));
+      }
+      continue;
+    }
+
+    if (k === "highlight_color" || k === "today_highlight_color") {
+      let norm_val = settings_normalize_color(val);
+      let norm_def = settings_normalize_color(def);
+      if (norm_val !== norm_def) {
+        sp.set(k, settings_color_to_param(norm_val));
+      }
+      continue;
+    }
+
+    if (typeof def === "boolean") {
+      if (val !== def) sp.set(k, val.toString());
+    } else if (typeof def === "number") {
+      if (parseInt(val) !== def) sp.set(k, val.toString());
+    } else {
+      if (val !== def) sp.set(k, val.toString());
+    }
+  }
+
+  let qs = sp.toString();
+  let url = window.location.pathname + (qs ? '?' + qs : '');
+  history.replaceState(null, '', url);
+}
+
+function settings_update_visibility() {
+  // Track which groups have at least one visible row
+  let group_visible = {};
+
+  for (let i = 0; i < SETTINGS_CONFIG.length; i++) {
+    let cfg = SETTINGS_CONFIG[i];
+    let row = document.getElementById("settings_row_" + cfg.key);
+    if (!row) continue;
+
+    let visible = true;
+    if (cfg.showWhen) {
+      let cond_val = NEATOCAL_PARAM[cfg.showWhen.key];
+      visible = (cond_val === cfg.showWhen.value);
+      if (visible) {
+        row.classList.remove("hidden");
+      } else {
+        row.classList.add("hidden");
+      }
+    }
+
+    if (visible) {
+      group_visible[cfg.group] = true;
+    } else if (!(cfg.group in group_visible)) {
+      group_visible[cfg.group] = false;
+    }
+  }
+
+  // Hide section headers when all their rows are hidden
+  for (let group in group_visible) {
+    let sec = document.getElementById("settings_section_" + group.replace(/\s+/g, "_"));
+    if (!sec) continue;
+    if (group_visible[group]) {
+      sec.classList.remove("hidden");
+    } else {
+      sec.classList.add("hidden");
+    }
+  }
+}
+
+function settings_apply(key, value) {
+  NEATOCAL_PARAM[key] = value;
+
+  // Special: language changes regenerate weekday/month codes
+  if (key === "language") {
+    if (value && value.length > 0) {
+      for (let i = 0; i < 7; i++) {
+        NEATOCAL_PARAM.weekday_code[i] = localized_day(value, i);
+      }
+      for (let i = 0; i < 12; i++) {
+        NEATOCAL_PARAM.month_code[i] = localized_month(value, i);
+      }
+    } else {
+      NEATOCAL_PARAM.weekday_code = ["Su","M","T","W","R","F","Sa"];
+      NEATOCAL_PARAM.month_code = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+    }
+  }
+
+  // Special: hallon-almanackan enables week numbers by default
+  if (key === "layout" && value === "hallon-almanackan") {
+    NEATOCAL_PARAM.show_week_numbers = true;
+    let wn_input = document.getElementById("settings_input_show_week_numbers");
+    if (wn_input) wn_input.checked = true;
+  }
+
+  settings_update_visibility();
+  neatocal_render();
+  settings_sync_url();
+}
+
+function neatocal_setup_settings() {
+  let panel = document.getElementById("settings_panel");
+  let fab = document.getElementById("settings_fab");
+  let close_btn = document.getElementById("settings_close");
+  let body = document.getElementById("settings_panel_body");
+
+  // FAB toggle
+  fab.addEventListener("click", function() {
+    panel.classList.toggle("open");
+  });
+  close_btn.addEventListener("click", function() {
+    panel.classList.remove("open");
+  });
+
+  // Build form
+  let current_group = "";
+  for (let i = 0; i < SETTINGS_CONFIG.length; i++) {
+    let cfg = SETTINGS_CONFIG[i];
+
+    // Section header
+    if (cfg.group !== current_group) {
+      current_group = cfg.group;
+      let sec = document.createElement("div");
+      sec.classList.add("settings-section");
+      sec.id = "settings_section_" + current_group.replace(/\s+/g, "_");
+      let title = document.createElement("div");
+      title.classList.add("settings-section-title");
+      title.textContent = current_group;
+      sec.appendChild(title);
+      body.appendChild(sec);
+    }
+
+    let row = document.createElement("div");
+    row.classList.add("settings-row");
+    row.id = "settings_row_" + cfg.key;
+
+    let label = document.createElement("label");
+    label.classList.add("settings-label");
+    label.textContent = cfg.label;
+    label.setAttribute("for", "settings_input_" + cfg.key);
+    row.appendChild(label);
+
+    if (cfg.type === "weekend_days") {
+      // Special: multi-checkbox for days of week
+      let container = document.createElement("div");
+      container.classList.add("settings-checkboxes");
+      container.id = "settings_wd_container";
+      let day_names = ["Su","Mo","Tu","We","Th","Fr","Sa"];
+      for (let d = 0; d < 7; d++) {
+        let lbl = document.createElement("label");
+        lbl.classList.add("settings-checkbox-label");
+        let toggle = document.createElement("label");
+        toggle.classList.add("settings-toggle");
+        let cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.value = d;
+        cb.checked = NEATOCAL_PARAM.weekend_days.includes(d);
+        cb.addEventListener("change", function() {
+          let checked = container.querySelectorAll('input:checked');
+          let days = [];
+          for (let c = 0; c < checked.length; c++) {
+            days.push(parseInt(checked[c].value));
+          }
+          settings_apply("weekend_days", days);
+        });
+        let track = document.createElement("span");
+        track.classList.add("settings-toggle-track");
+        toggle.appendChild(cb);
+        toggle.appendChild(track);
+        lbl.appendChild(toggle);
+        lbl.appendChild(document.createTextNode(day_names[d]));
+        container.appendChild(lbl);
+      }
+      row.appendChild(container);
+
+    } else if (cfg.type === "checkbox") {
+      let toggle = document.createElement("label");
+      toggle.classList.add("settings-toggle");
+      let input = document.createElement("input");
+      input.type = "checkbox";
+      input.id = "settings_input_" + cfg.key;
+      input.checked = !!NEATOCAL_PARAM[cfg.key];
+      input.addEventListener("change", function() {
+        settings_apply(cfg.key, input.checked);
+      });
+      let track = document.createElement("span");
+      track.classList.add("settings-toggle-track");
+      toggle.appendChild(input);
+      toggle.appendChild(track);
+      row.appendChild(toggle);
+
+    } else if (cfg.type === "pill") {
+      let group = document.createElement("div");
+      group.classList.add("settings-pill-group");
+      group.id = "settings_input_" + cfg.key;
+      for (let o = 0; o < cfg.options.length; o++) {
+        let btn = document.createElement("button");
+        btn.type = "button";
+        btn.classList.add("settings-pill");
+        btn.textContent = cfg.options[o].t;
+        btn.dataset.value = cfg.options[o].v;
+        if (String(NEATOCAL_PARAM[cfg.key]) === String(cfg.options[o].v)) {
+          btn.classList.add("active");
+        }
+        btn.addEventListener("click", function() {
+          let siblings = group.querySelectorAll(".settings-pill");
+          for (let s = 0; s < siblings.length; s++) {
+            siblings[s].classList.remove("active");
+          }
+          btn.classList.add("active");
+          settings_apply(cfg.key, btn.dataset.value);
+        });
+        group.appendChild(btn);
+      }
+      row.appendChild(group);
+
+    } else if (cfg.type === "select") {
+      let sel = document.createElement("select");
+      sel.id = "settings_input_" + cfg.key;
+      sel.classList.add("settings-input");
+      for (let o = 0; o < cfg.options.length; o++) {
+        let opt = document.createElement("option");
+        opt.value = cfg.options[o].v;
+        opt.textContent = cfg.options[o].t;
+        sel.appendChild(opt);
+      }
+      sel.value = NEATOCAL_PARAM[cfg.key];
+      sel.addEventListener("change", function() {
+        let v = sel.value;
+        // coerce numeric selects
+        if (cfg.key === "start_month" || cfg.key === "start_day") {
+          v = parseInt(v);
+        }
+        settings_apply(cfg.key, v);
+      });
+      row.appendChild(sel);
+
+    } else if (cfg.type === "color") {
+      let input = document.createElement("input");
+      input.type = "color";
+      input.id = "settings_input_" + cfg.key;
+      input.classList.add("settings-input");
+      input.value = settings_normalize_color(NEATOCAL_PARAM[cfg.key]);
+      input.addEventListener("input", function() {
+        settings_apply(cfg.key, input.value);
+      });
+      row.appendChild(input);
+
+    } else if (cfg.type === "number") {
+      let input = document.createElement("input");
+      input.type = "number";
+      input.id = "settings_input_" + cfg.key;
+      input.classList.add("settings-input");
+      input.value = NEATOCAL_PARAM[cfg.key];
+      if (cfg.min !== undefined) input.min = cfg.min;
+      if (cfg.max !== undefined) input.max = cfg.max;
+      input.addEventListener("change", function() {
+        let v = parseInt(input.value);
+        if (!isNaN(v)) settings_apply(cfg.key, v);
+      });
+      row.appendChild(input);
+
+    } else {
+      // text input
+      let input = document.createElement("input");
+      input.type = "text";
+      input.id = "settings_input_" + cfg.key;
+      input.classList.add("settings-input");
+      input.value = NEATOCAL_PARAM[cfg.key] || "";
+      if (cfg.placeholder) input.placeholder = cfg.placeholder;
+      input.addEventListener("change", function() {
+        settings_apply(cfg.key, input.value);
+      });
+      row.appendChild(input);
+    }
+
+    // Conditional visibility
+    if (cfg.showWhen) {
+      let cond_val = NEATOCAL_PARAM[cfg.showWhen.key];
+      if (cond_val !== cfg.showWhen.value) {
+        row.classList.add("hidden");
+      }
+    }
+
+    body.appendChild(row);
+  }
+
+  // Set initial visibility for section headers
+  settings_update_visibility();
 }
